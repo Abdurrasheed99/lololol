@@ -541,6 +541,7 @@
     .bottombar-label { font-size: 8px; }
   }
 </style>
+<script src="config.js"></script>
 </head>
 <body>
 
@@ -554,7 +555,7 @@
     <div class="sidebar-brand-label">Hackathon 2026</div>
   </div>
 
-  <a href="https://backstage.factset.io/hackathon/projects?id=8bf1511c-b2b9-4125-b9e5-c5bf8c63c666"
+  <a href="#" id="sidebar-vote-link"
      target="_blank" rel="noopener noreferrer"
      class="sidebar-link sidebar-link-vote" aria-label="Vote for GhostKey">
     <div class="sidebar-link-icon"><i class="fa-solid fa-heart"></i></div>
@@ -565,7 +566,7 @@
     <span class="sidebar-external"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
   </a>
 
-  <a href="https://factset.sharepoint.com/:v:/r/sites/Hackathon/Shared%20Documents/Hackathon%202026/GhostKey%20(8bf1511c-b2b9-4125-b9e5-c5bf8c63c666).mp4?csf=1&web=1&e=vReqYt&nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJTdHJlYW1XZWJBcHAiLCJyZWZlcnJhbFZpZXciOiJTaGFyZURpYWxvZy1MaW5rIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXcifX0%3D"
+  <a href="#" id="sidebar-video-link"
      target="_blank" rel="noopener noreferrer"
      class="sidebar-link sidebar-link-video" aria-label="Watch GhostKey demo video">
     <div class="sidebar-link-icon"><i class="fa-solid fa-play"></i></div>
@@ -576,7 +577,7 @@
     <span class="sidebar-external"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
   </a>
 
-  <a href="https://github.factset.com/mrasheed/Ghostkey"
+  <a href="#" id="sidebar-repo-link"
      target="_blank" rel="noopener noreferrer"
      class="sidebar-link sidebar-link-repo" aria-label="Browse GhostKey source code">
     <div class="sidebar-link-icon"><i class="fa-brands fa-github"></i></div>
@@ -600,19 +601,19 @@
 
 <!-- ══════════ FIXED BOTTOM BAR (mobile) ══════════ -->
 <nav class="support-bottombar" aria-label="Support GhostKey">
-  <a href="https://backstage.factset.io/hackathon/projects?id=8bf1511c-b2b9-4125-b9e5-c5bf8c63c666"
+  <a href="#" id="bottombar-vote-link"
      target="_blank" rel="noopener noreferrer"
      class="bottombar-link bottombar-link-vote" aria-label="Vote for GhostKey">
     <div class="bottombar-icon" style="background: rgba(255, 59, 78, 0.15); color: var(--danger);"><i class="fa-solid fa-heart"></i></div>
     <span class="bottombar-label" style="color: var(--danger);">Vote</span>
   </a>
-  <a href="https://factset.sharepoint.com/:v:/r/sites/Hackathon/Shared%20Documents/Hackathon%202026/GhostKey%20(8bf1511c-b2b9-4125-b9e5-c5bf8c63c666).mp4?csf=1&web=1&e=vReqYt&nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJTdHJlYW1XZWJBcHAiLCJyZWZlcnJhbFZpZXciOiJTaGFyZURpYWxvZy1MaW5rIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXcifX0%3D"
+  <a href="#" id="bottombar-video-link"
      target="_blank" rel="noopener noreferrer"
      class="bottombar-link bottombar-link-video" aria-label="Watch demo video">
     <div class="bottombar-icon" style="background: rgba(0, 212, 255, 0.15); color: var(--ghost);"><i class="fa-solid fa-play"></i></div>
     <span class="bottombar-label" style="color: var(--ghost);">Demo</span>
   </a>
-  <a href="https://github.factset.com/mrasheed/Ghostkey"
+  <a href="#" id="bottombar-repo-link"
      target="_blank" rel="noopener noreferrer"
      class="bottombar-link bottombar-link-repo" aria-label="Browse source code">
     <div class="bottombar-icon" style="background: rgba(0, 230, 138, 0.15); color: var(--safe);"><i class="fa-brands fa-github"></i></div>
@@ -1100,6 +1101,14 @@
 
   document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
   document.querySelectorAll('.secret-blur').forEach(el => { el.title = 'Hover to reveal — this is exactly the problem'; });
+
+  // Apply config URLs to sidebar and bottom-bar links
+  document.getElementById('sidebar-vote-link').href    = SITE_CONFIG.backstageUrl;
+  document.getElementById('sidebar-video-link').href   = SITE_CONFIG.videoUrl;
+  document.getElementById('sidebar-repo-link').href    = SITE_CONFIG.repoUrl;
+  document.getElementById('bottombar-vote-link').href  = SITE_CONFIG.backstageUrl;
+  document.getElementById('bottombar-video-link').href = SITE_CONFIG.videoUrl;
+  document.getElementById('bottombar-repo-link').href  = SITE_CONFIG.repoUrl;
 </script>
 </body>
 </html>
