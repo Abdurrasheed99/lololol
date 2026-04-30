@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Security Gap & GhostKey</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --bg-elevated: #12121c;
+    --card: #161625;
+    --border: #2a2a3d;
+    --fg: #e8e8f0;
+    --muted: #6b6b8a;
+    --danger: #ff3b4e;
+    --danger-glow: rgba(255, 59, 78, 0.3);
+    --warning: #ffaa2c;
+    --warning-glow: rgba(255, 170, 44, 0.25);
+    --safe: #00e68a;
+    --safe-glow: rgba(0, 230, 138, 0.2);
+    --ghost: #00d4ff;
+    --ghost-glow: rgba(0, 212, 255, 0.25);
+    --ghost-dim: rgba(0, 212, 255, 0.08);
+    --accent: #7c5cff;
+    --accent-glow: rgba(124, 92, 255, 0.25);
+    --sidebar-w: 210px;
+    --bottombar-h: 64px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'Space Grotesk', sans-serif;
+    overflow-x: hidden;
+  }
+
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  .bg-grid {
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(124, 92, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(124, 92, 255, 0.03) 1px, transparent 1px);
+    background-size: 60px 60px;
+    pointer-events: none; z-index: 0;
+  }
+
+  .particle {
+    position: fixed; width: 3px; height: 3px; border-radius: 50%;
+    opacity: 0; animation: float-particle 8s infinite;
+    pointer-events: none; z-index: 0;
+  }
+
+  @keyframes float-particle {
+    0% { opacity: 0; transform: translateY(100vh) scale(0); }
+    10% { opacity: 0.6; }
+    90% { opacity: 0.1; }
+    100% { opacity: 0; transform: translateY(-20vh) scale(1.5); }
+  }
+
+  .glow-blob {
+    position: absolute; border-radius: 50%; filter: blur(100px);
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── Fixed Sidebar ── */
+  .support-sidebar {
+    position: fixed;
+    top: 0; right: 0;
+    width: var(--sidebar-w);
+    height: 100vh;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, rgba(10, 10, 15, 0.95) 0%, rgba(16, 16, 28, 0.98) 100%);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-left: 1px solid var(--border);
+    padding: 20px 14px;
+    gap: 10px;
+  }
+
+  .support-sidebar::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -1px;
+    width: 1px; height: 100%;
+    background: linear-gradient(180deg, transparent, var(--ghost) 30%, var(--safe) 70%, transparent);
+    opacity: 0.3;
+  }
+
+  .sidebar-brand {
+    text-align: center;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+  }
+
+  .sidebar-brand-logo {
+    font-weight: 900; font-size: 16px; letter-spacing: -0.03em;
+    background: linear-gradient(135deg, var(--ghost), var(--safe));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  }
+
+  .sidebar-brand-label {
+    font-size: 9px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); margin-top: 2px;
+  }
+
+  .sidebar-link {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 10px; border-radius: 10px;
+    text-decoration: none; color: var(--fg);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    position: relative; overflow: hidden;
+    border: 1px solid transparent;
+  }
+
+  .sidebar-link::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.04), transparent);
+    opacity: 0; transition: opacity 0.3s;
+  }
+
+  .sidebar-link:hover::after { opacity: 1; }
+
+  .sidebar-link:hover {
+    transform: translateX(-3px);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .sidebar-link-icon {
+    width: 36px; height: 36px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; font-size: 14px;
+    transition: all 0.3s;
+  }
+
+  .sidebar-link-text { flex: 1; min-width: 0; }
+  .sidebar-link-title { font-size: 12px; font-weight: 700; line-height: 1.3; }
+  .sidebar-link-sub { font-size: 9px; color: var(--muted); line-height: 1.3; margin-top: 1px; }
+
+  .sidebar-link-vote .sidebar-link-icon { background: rgba(255, 59, 78, 0.15); color: var(--danger); }
+  .sidebar-link-vote:hover { background: rgba(255, 59, 78, 0.06); border-color: rgba(255, 59, 78, 0.2); box-shadow: 0 0 20px rgba(255, 59, 78, 0.1); }
+  .sidebar-link-vote:hover .sidebar-link-icon { background: rgba(255, 59, 78, 0.25); }
+
+  .sidebar-link-video .sidebar-link-icon { background: rgba(0, 212, 255, 0.15); color: var(--ghost); }
+  .sidebar-link-video:hover { background: rgba(0, 212, 255, 0.06); border-color: rgba(0, 212, 255, 0.2); box-shadow: 0 0 20px var(--ghost-glow); }
+  .sidebar-link-video:hover .sidebar-link-icon { background: rgba(0, 212, 255, 0.25); }
+
+  .sidebar-link-repo .sidebar-link-icon { background: rgba(0, 230, 138, 0.15); color: var(--safe); }
+  .sidebar-link-repo:hover { background: rgba(0, 230, 138, 0.06); border-color: rgba(0, 230, 138, 0.2); box-shadow: 0 0 20px var(--safe-glow); }
+  .sidebar-link-repo:hover .sidebar-link-icon { background: rgba(0, 230, 138, 0.25); }
+
+  .sidebar-external {
+    font-size: 9px; color: var(--muted); opacity: 0.4; flex-shrink: 0;
+  }
+
+  .sidebar-spacer { flex: 1; }
+
+  .sidebar-meta {
+    text-align: center; padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .sidebar-meta-version {
+    font-size: 10px; color: var(--muted);
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 6px;
+    background: var(--card); border: 1px solid var(--border);
+  }
+
+  .sidebar-meta-license {
+    font-size: 9px; color: var(--muted); opacity: 0.4; margin-top: 6px;
+  }
+
+  /* Vote pulse in sidebar */
+  @keyframes sidebar-vote-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 59, 78, 0.2); }
+    50% { box-shadow: 0 0 0 6px rgba(255, 59, 78, 0); }
+  }
+
+  .sidebar-link-vote { animation: sidebar-vote-pulse 3s ease-in-out infinite; }
+
+  /* Play bounce in sidebar */
+  @keyframes sidebar-play-bounce {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.12); }
+  }
+
+  .sidebar-link-video .sidebar-link-icon { animation: sidebar-play-bounce 2.5s ease-in-out infinite; }
+
+  /* ── Fixed Bottom Bar (mobile) ── */
+  .support-bottombar {
+    display: none;
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    height: var(--bottombar-h);
+    z-index: 100;
+    background: linear-gradient(180deg, rgba(10, 10, 15, 0.92) 0%, rgba(10, 10, 15, 0.98) 100%);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border);
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .support-bottombar::before {
+    content: '';
+    position: absolute;
+    top: -1px; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--ghost) 30%, var(--safe) 70%, transparent);
+    opacity: 0.3;
+  }
+
+  .bottombar-link {
+    flex: 1;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px;
+    text-decoration: none; color: var(--fg);
+    border-radius: 8px; padding: 6px 4px;
+    transition: all 0.25s;
+    border: 1px solid transparent;
+  }
+
+  .bottombar-link:hover { background: rgba(255,255,255,0.04); }
+
+  .bottombar-link-vote:hover { border-color: rgba(255, 59, 78, 0.3); }
+  .bottombar-link-video:hover { border-color: rgba(0, 212, 255, 0.3); }
+  .bottombar-link-repo:hover { border-color: rgba(0, 230, 138, 0.3); }
+
+  .bottombar-icon {
+    width: 28px; height: 28px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px;
+  }
+
+  .bottombar-label { font-size: 9px; font-weight: 600; }
+
+  /* ── Main content offset ── */
+  .main-content {
+    margin-right: var(--sidebar-w);
+    min-height: 100vh;
+  }
+
+  .main-content-spacer-bottom {
+    height: 0;
+  }
+
+  /* ── Everything else (kept from previous) ── */
+  .gap-container { position: relative; height: 320px; border-bottom: 2px solid var(--border); }
+
+  .gap-line {
+    position: absolute; bottom: 40px; height: 4px; border-radius: 2px;
+    transform-origin: left center; animation: grow-line 2s ease-out forwards;
+  }
+
+  @keyframes grow-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  .gap-line-llm {
+    left: 5%; width: 90%;
+    background: linear-gradient(90deg, var(--accent), var(--safe));
+    box-shadow: 0 0 20px var(--safe-glow), 0 0 40px var(--accent-glow);
+  }
+
+  .gap-line-dev {
+    left: 5%; width: 55%;
+    background: linear-gradient(90deg, var(--warning), var(--danger));
+    box-shadow: 0 0 20px var(--danger-glow), 0 0 40px var(--warning-glow);
+    animation-delay: 0.3s;
+  }
+
+  .gap-area {
+    position: absolute; bottom: 44px; left: calc(5% + 55%); width: calc(90% - 55%); height: 60px;
+    background: linear-gradient(180deg, rgba(255, 59, 78, 0.08), rgba(255, 59, 78, 0.02));
+    border-left: 2px dashed var(--danger); border-right: 2px dashed var(--muted);
+    animation: pulse-gap 3s ease-in-out infinite;
+  }
+
+  @keyframes pulse-gap { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+  .scene-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); position: relative;
+  }
+
+  .scene-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--danger), transparent);
+    opacity: 0; transition: opacity 0.3s;
+  }
+
+  .scene-card:hover {
+    border-color: rgba(255, 59, 78, 0.4); transform: translateY(-4px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 0 30px var(--danger-glow);
+  }
+
+  .scene-card:hover::before { opacity: 1; }
+
+  .ide-window {
+    background: #1e1e2e; border-radius: 8px; overflow: hidden;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7;
+  }
+
+  .ide-titlebar {
+    background: #181825; padding: 8px 12px; display: flex; align-items: center; gap: 6px;
+  }
+
+  .ide-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+  .ide-tab {
+    background: #1e1e2e; padding: 6px 16px; font-size: 11px; color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+
+  .ide-tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+
+  .ide-content { padding: 12px 16px; min-height: 140px; }
+
+  .line-num {
+    color: #45475a; user-select: none; display: inline-block;
+    width: 28px; text-align: right; margin-right: 16px;
+  }
+
+  .kw { color: #c678dd; } .str { color: #98c379; } .fn { color: #61afef; }
+  .cm { color: #5c6370; font-style: italic; } .var { color: #e5c07b; } .op { color: #56b6c2; }
+
+  .danger-text {
+    background: rgba(255, 59, 78, 0.15); padding: 0 3px; border-radius: 2px;
+    color: var(--danger); position: relative;
+  }
+
+  .danger-text::after {
+    content: ''; position: absolute; bottom: -1px; left: 0; right: 0;
+    height: 1.5px; background: var(--danger); opacity: 0.6;
+  }
+
+  .ghost-text { background: rgba(0, 212, 255, 0.1); padding: 0 3px; border-radius: 2px; color: var(--ghost); }
+
+  .chat-bubble {
+    padding: 10px 14px; border-radius: 8px; font-size: 12px;
+    line-height: 1.6; max-width: 90%;
+  }
+
+  .chat-user {
+    background: rgba(124, 92, 255, 0.15); border: 1px solid rgba(124, 92, 255, 0.2);
+    align-self: flex-end; border-bottom-right-radius: 2px;
+  }
+
+  .chat-ai {
+    background: rgba(0, 230, 138, 0.08); border: 1px solid rgba(0, 230, 138, 0.12);
+    align-self: flex-start; border-bottom-left-radius: 2px;
+  }
+
+  .notebook-cell {
+    border-left: 3px solid; padding: 8px 12px; margin: 4px 0;
+    font-size: 11px; border-radius: 0 6px 6px 0;
+  }
+
+  .notebook-cell.code { border-color: var(--accent); background: rgba(124, 92, 255, 0.06); }
+  .notebook-cell.output { border-color: var(--safe); background: rgba(0, 230, 138, 0.04); }
+
+  .csv-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+
+  .csv-table th {
+    background: rgba(255, 170, 44, 0.12); color: var(--warning); padding: 6px 10px;
+    text-align: left; font-weight: 600; border-bottom: 1px solid var(--border);
+  }
+
+  .csv-table td { padding: 5px 10px; border-bottom: 1px solid rgba(42, 42, 61, 0.5); }
+  .csv-table .leaked { color: var(--danger); background: rgba(255, 59, 78, 0.06); }
+
+  .severity-badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px;
+    border-radius: 20px; font-size: 10px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.5px;
+  }
+
+  .severity-critical { background: rgba(255, 59, 78, 0.15); color: var(--danger); border: 1px solid rgba(255, 59, 78, 0.3); }
+  .severity-high { background: rgba(255, 170, 44, 0.15); color: var(--warning); border: 1px solid rgba(255, 170, 44, 0.3); }
+  .severity-safe { background: rgba(0, 212, 255, 0.12); color: var(--ghost); border: 1px solid rgba(0, 212, 255, 0.25); }
+
+  .scan-line {
+    position: absolute; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--danger), transparent);
+    opacity: 0.4; animation: scan 4s linear infinite; pointer-events: none;
+  }
+
+  @keyframes scan { 0% { top: 0; } 100% { top: 100%; } }
+
+  .timeline-dot { width: 14px; height: 14px; border-radius: 50%; position: relative; }
+  .timeline-dot::after {
+    content: ''; position: absolute; inset: -4px; border-radius: 50%;
+    border: 2px solid; opacity: 0.3; animation: ping-dot 2s ease-out infinite;
+  }
+
+  @keyframes ping-dot { 0% { transform: scale(1); opacity: 0.3; } 100% { transform: scale(1.8); opacity: 0; } }
+
+  .counter-num { font-variant-numeric: tabular-nums; }
+  .secret-blur { filter: blur(4px); transition: filter 0.3s; cursor: pointer; }
+  .secret-blur:hover { filter: blur(0); }
+
+  .warning-stripe {
+    background: repeating-linear-gradient(-45deg, transparent, transparent 8px,
+      rgba(255, 170, 44, 0.06) 8px, rgba(255, 170, 44, 0.06) 16px);
+  }
+
+  .fade-in { opacity: 0; transform: translateY(20px); animation: fadeUp 0.8s ease-out forwards; }
+  @keyframes fadeUp { to { opacity: 1; transform: translateY(0); } }
+
+  .ghost-divider {
+    height: 2px;
+    background: linear-gradient(90deg, transparent 0%, var(--danger) 30%, var(--ghost) 50%, var(--safe) 70%, transparent 100%);
+    opacity: 0.6;
+  }
+
+  .ghost-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); position: relative;
+  }
+
+  .ghost-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--ghost), transparent);
+    opacity: 0; transition: opacity 0.3s;
+  }
+
+  .ghost-card:hover {
+    border-color: rgba(0, 212, 255, 0.35); transform: translateY(-3px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4), 0 0 30px var(--ghost-glow);
+  }
+
+  .ghost-card:hover::before { opacity: 1; }
+
+  .ghost-scan-line {
+    position: absolute; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--ghost), transparent);
+    opacity: 0.3; animation: scan 5s linear infinite; pointer-events: none;
+  }
+
+  .ghost-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 600;
+    background: var(--ghost-dim); color: var(--ghost); border: 1px solid rgba(0, 212, 255, 0.2);
+  }
+
+  .ghost-terminal {
+    background: #0d0d18; border: 1px solid rgba(0, 212, 255, 0.15);
+    border-radius: 10px; overflow: hidden;
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.8;
+  }
+
+  .ghost-terminal-header {
+    background: rgba(0, 212, 255, 0.05); padding: 8px 14px;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid rgba(0, 212, 255, 0.1);
+  }
+
+  .ghost-terminal-body { padding: 14px 18px; }
+
+  .ghost-prompt { color: var(--ghost); }
+  .ghost-cmd { color: var(--fg); }
+  .ghost-output { color: var(--muted); }
+  .ghost-success { color: var(--safe); }
+  .ghost-warn { color: var(--warning); }
+  .ghost-error { color: var(--danger); }
+  .ghost-alias { color: var(--ghost); background: rgba(0, 212, 255, 0.08); padding: 0 4px; border-radius: 2px; }
+
+  .ghost-blocked {
+    display: inline-block; padding: 2px 6px; border-radius: 3px;
+    background: rgba(255, 59, 78, 0.12); color: var(--danger); border: 1px solid rgba(255, 59, 78, 0.2);
+  }
+
+  .arch-node {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 18px; text-align: center; transition: all 0.3s; position: relative;
+  }
+
+  .arch-node:hover {
+    border-color: rgba(0, 212, 255, 0.4); box-shadow: 0 0 20px var(--ghost-glow); transform: scale(1.03);
+  }
+
+  .arch-node.firewall {
+    border-color: rgba(0, 212, 255, 0.4);
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.06), rgba(0, 230, 138, 0.04));
+    box-shadow: 0 0 30px var(--ghost-glow);
+  }
+
+  .arch-arrow { color: var(--ghost); opacity: 0.5; font-size: 18px; }
+
+  .feat-icon {
+    width: 44px; height: 44px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+
+  .repo-tree { font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 2; }
+  .repo-folder { color: var(--ghost); }
+  .repo-file { color: var(--muted); }
+  .repo-lang { font-size: 10px; color: var(--muted); opacity: 0.6; }
+
+  .lang-bar { height: 6px; border-radius: 3px; overflow: hidden; display: flex; background: var(--border); }
+  .lang-bar > div { height: 100%; }
+
+  .ghost-logo {
+    font-weight: 900; letter-spacing: -0.03em;
+    background: linear-gradient(135deg, var(--ghost), var(--safe));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+
+  @media (max-width: 900px) {
+    :root { --sidebar-w: 0px; --bottombar-h: 64px; }
+
+    .support-sidebar { display: none !important; }
+    .support-bottombar { display: flex !important; }
+    .main-content { margin-right: 0 !important; padding-bottom: calc(var(--bottombar-h) + 16px) !important; }
+    .main-content-spacer-bottom { height: var(--bottombar-h); }
+
+    .scene-grid, .feature-grid, .defender-grid { grid-template-columns: 1fr !important; }
+    .gap-container { height: 240px; }
+    .arch-flow { flex-direction: column !important; }
+    .arch-flow .arch-arrow { transform: rotate(90deg); }
+  }
+
+  @media (max-width: 640px) {
+    .bottombar-label { font-size: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div id="particles-container"></div>
+
+<!-- ══════════ FIXED SIDEBAR (desktop) ══════════ -->
+<aside class="support-sidebar" aria-label="Support GhostKey">
+  <div class="sidebar-brand">
+    <div class="sidebar-brand-logo">GhostKey</div>
+    <div class="sidebar-brand-label">Hackathon 2026</div>
+  </div>
+
+  <a href="https://backstage.factset.io/hackathon/projects?id=8bf1511c-b2b9-4125-b9e5-c5bf8c63c666"
+     target="_blank" rel="noopener noreferrer"
+     class="sidebar-link sidebar-link-vote" aria-label="Vote for GhostKey">
+    <div class="sidebar-link-icon"><i class="fa-solid fa-heart"></i></div>
+    <div class="sidebar-link-text">
+      <div class="sidebar-link-title">Vote for Us</div>
+      <div class="sidebar-link-sub">Hackathon project page</div>
+    </div>
+    <span class="sidebar-external"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
+  </a>
+
+  <a href="https://factset.sharepoint.com/:v:/r/sites/Hackathon/Shared%20Documents/Hackathon%202026/GhostKey%20(8bf1511c-b2b9-4125-b9e5-c5bf8c63c666).mp4?csf=1&web=1&e=vReqYt&nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJTdHJlYW1XZWJBcHAiLCJyZWZlcnJhbFZpZXciOiJTaGFyZURpYWxvZy1MaW5rIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXcifX0%3D"
+     target="_blank" rel="noopener noreferrer"
+     class="sidebar-link sidebar-link-video" aria-label="Watch GhostKey demo video">
+    <div class="sidebar-link-icon"><i class="fa-solid fa-play"></i></div>
+    <div class="sidebar-link-text">
+      <div class="sidebar-link-title">Watch Demo</div>
+      <div class="sidebar-link-sub">Video showcase</div>
+    </div>
+    <span class="sidebar-external"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
+  </a>
+
+  <a href="https://github.factset.com/mrasheed/Ghostkey"
+     target="_blank" rel="noopener noreferrer"
+     class="sidebar-link sidebar-link-repo" aria-label="Browse GhostKey source code">
+    <div class="sidebar-link-icon"><i class="fa-brands fa-github"></i></div>
+    <div class="sidebar-link-text">
+      <div class="sidebar-link-title">Source Code</div>
+      <div class="sidebar-link-sub">Browse the repository</div>
+    </div>
+    <span class="sidebar-external"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
+  </a>
+
+  <div class="sidebar-spacer"></div>
+
+  <div class="sidebar-meta">
+    <div class="sidebar-meta-version">
+      <i class="fa-solid fa-ghost" style="color: var(--ghost); font-size: 9px;"></i> v0.1.0
+    </div>
+    <div class="sidebar-meta-license">MIT License</div>
+    <div class="sidebar-meta-license" style="margin-top: 2px; opacity: 0.3;">Local-first &bull; No cloud</div>
+  </div>
+</aside>
+
+<!-- ══════════ FIXED BOTTOM BAR (mobile) ══════════ -->
+<nav class="support-bottombar" aria-label="Support GhostKey">
+  <a href="https://backstage.factset.io/hackathon/projects?id=8bf1511c-b2b9-4125-b9e5-c5bf8c63c666"
+     target="_blank" rel="noopener noreferrer"
+     class="bottombar-link bottombar-link-vote" aria-label="Vote for GhostKey">
+    <div class="bottombar-icon" style="background: rgba(255, 59, 78, 0.15); color: var(--danger);"><i class="fa-solid fa-heart"></i></div>
+    <span class="bottombar-label" style="color: var(--danger);">Vote</span>
+  </a>
+  <a href="https://factset.sharepoint.com/:v:/r/sites/Hackathon/Shared%20Documents/Hackathon%202026/GhostKey%20(8bf1511c-b2b9-4125-b9e5-c5bf8c63c666).mp4?csf=1&web=1&e=vReqYt&nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJTdHJlYW1XZWJBcHAiLCJyZWZlcnJhbFZpZXciOiJTaGFyZURpYWxvZy1MaW5rIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXcifX0%3D"
+     target="_blank" rel="noopener noreferrer"
+     class="bottombar-link bottombar-link-video" aria-label="Watch demo video">
+    <div class="bottombar-icon" style="background: rgba(0, 212, 255, 0.15); color: var(--ghost);"><i class="fa-solid fa-play"></i></div>
+    <span class="bottombar-label" style="color: var(--ghost);">Demo</span>
+  </a>
+  <a href="https://github.factset.com/mrasheed/Ghostkey"
+     target="_blank" rel="noopener noreferrer"
+     class="bottombar-link bottombar-link-repo" aria-label="Browse source code">
+    <div class="bottombar-icon" style="background: rgba(0, 230, 138, 0.15); color: var(--safe);"><i class="fa-brands fa-github"></i></div>
+    <span class="bottombar-label" style="color: var(--safe);">Code</span>
+  </a>
+</nav>
+
+<!-- ══════════ MAIN SCROLLABLE CONTENT ══════════ -->
+<main class="main-content relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-8">
+  <div class="main-content-spacer-bottom"></div>
+
+  <!-- HEADER -->
+  <header class="text-center mb-12 fade-in" style="animation-delay: 0.1s">
+    <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full mb-6" style="background: rgba(255, 59, 78, 0.08); border: 1px solid rgba(255, 59, 78, 0.2);">
+      <span class="w-2 h-2 rounded-full bg-red-500" style="animation: pulse-gap 2s infinite;"></span>
+      <span class="text-xs font-semibold tracking-wider uppercase" style="color: var(--danger);">Security Incident Report</span>
+    </div>
+    <h1 class="text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight mb-4" style="line-height: 1.1;">
+      The <span style="color: var(--danger); text-shadow: 0 0 40px var(--danger-glow);">Growing Gap</span>
+    </h1>
+    <p class="text-lg sm:text-xl max-w-2xl mx-auto" style="color: var(--muted); line-height: 1.7;">
+      LLM capabilities are accelerating. Developer security practices are not keeping pace.
+      <br>Here's what that gap looks like — and how to close it.
+    </p>
+  </header>
+
+  <!-- STATS -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-12 fade-in" style="animation-delay: 0.3s">
+    <div class="p-4 rounded-xl text-center" style="background: var(--card); border: 1px solid var(--border);">
+      <div class="text-2xl font-bold counter-num" style="color: var(--danger);" data-target="84">0</div>
+      <div class="text-xs mt-1" style="color: var(--muted);">% devs hardcode secrets</div>
+    </div>
+    <div class="p-4 rounded-xl text-center" style="background: var(--card); border: 1px solid var(--border);">
+      <div class="text-2xl font-bold counter-num" style="color: var(--warning);" data-target="67">0</div>
+      <div class="text-xs mt-1" style="color: var(--muted);">% share creds with AI</div>
+    </div>
+    <div class="p-4 rounded-xl text-center" style="background: var(--card); border: 1px solid var(--border);">
+      <div class="text-2xl font-bold counter-num" style="color: var(--danger);" data-target="12">0</div>
+      <div class="text-xs mt-1" style="color: var(--muted);">M secrets leaked/yr</div>
+    </div>
+    <div class="p-4 rounded-xl text-center" style="background: var(--card); border: 1px solid var(--border);">
+      <div class="text-2xl font-bold counter-num" style="color: var(--safe);" data-target="3">0</div>
+      <div class="text-xs mt-1" style="color: var(--muted);">min avg breach time</div>
+    </div>
+  </div>
+
+  <!-- THE GAP -->
+  <section class="mb-14 fade-in" style="animation-delay: 0.5s">
+    <div class="p-6 rounded-2xl relative overflow-hidden" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+      <div class="glow-blob" style="width: 300px; height: 300px; background: var(--accent-glow); top: -100px; left: -50px;"></div>
+      <div class="glow-blob" style="width: 250px; height: 250px; background: var(--danger-glow); bottom: -80px; right: -30px;"></div>
+      <h2 class="text-xl font-bold mb-2 relative z-10">The Evolution Gap</h2>
+      <p class="text-sm mb-6 relative z-10" style="color: var(--muted);">Capability growth vs security maturity, 2023–2025</p>
+      <div class="gap-container relative z-10">
+        <div class="absolute left-0 top-0 bottom-10 w-12 flex flex-col justify-between text-right pr-3" style="font-size: 10px; color: var(--muted);">
+          <span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span>
+        </div>
+        <div class="absolute left-12 right-0 top-0 bottom-10 flex flex-col justify-between pointer-events-none">
+          <div style="border-bottom: 1px solid rgba(42,42,61,0.3); height: 0;"></div>
+          <div style="border-bottom: 1px solid rgba(42,42,61,0.3); height: 0;"></div>
+          <div style="border-bottom: 1px solid rgba(42,42,61,0.3); height: 0;"></div>
+          <div style="border-bottom: 1px solid rgba(42,42,61,0.3); height: 0;"></div>
+          <div style="border-bottom: 1px solid rgba(42,42,61,0.3); height: 0;"></div>
+        </div>
+        <div class="gap-line gap-line-llm" style="bottom: 240px;"></div>
+        <div class="absolute flex items-center gap-2" style="bottom: 250px; left: calc(5% + 90% + 8px);">
+          <div class="timeline-dot" style="background: var(--safe);"><div style="position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--safe);opacity:0.3;"></div></div>
+          <span class="mono text-xs font-semibold" style="color: var(--safe);">LLM Capabilities</span>
+        </div>
+        <div class="gap-line gap-line-dev" style="bottom: 140px;"></div>
+        <div class="absolute flex items-center gap-2" style="bottom: 150px; left: calc(5% + 55% + 8px);">
+          <div class="timeline-dot" style="background: var(--danger);"><div style="position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--danger);opacity:0.3;"></div></div>
+          <span class="mono text-xs font-semibold" style="color: var(--danger);">Dev Security Practices</span>
+        </div>
+        <div class="gap-area">
+          <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);white-space:nowrap;text-align:center;">
+            <div class="text-3xl font-bold" style="color: var(--danger);">35%</div>
+            <div class="text-xs font-semibold uppercase tracking-wider" style="color: var(--danger);">GAP</div>
+          </div>
+        </div>
+        <div class="absolute left-12 right-0 flex justify-between" style="bottom: 10px; font-size: 10px; color: var(--muted);">
+          <span>Q1 2023</span><span>Q3 2023</span><span>Q1 2024</span><span>Q3 2024</span><span>Q2 2025</span>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-6 mt-6 relative z-10">
+        <div class="flex items-center gap-2 text-sm"><i class="fa-solid fa-arrow-trend-up" style="color: var(--safe);"></i><span style="color: var(--muted);">LLM power grew</span><span class="font-bold" style="color: var(--safe);">+340%</span></div>
+        <div class="flex items-center gap-2 text-sm"><i class="fa-solid fa-arrow-trend-down" style="color: var(--danger);"></i><span style="color: var(--muted);">Security hygiene grew</span><span class="font-bold" style="color: var(--danger);">+18%</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 SCENE CARDS -->
+  <section class="mb-14">
+    <div class="flex items-center gap-3 mb-6 fade-in" style="animation-delay: 0.6s">
+      <div class="w-1 h-8 rounded-full" style="background: var(--danger);"></div>
+      <h2 class="text-2xl font-bold">What This Looks Like In Practice</h2>
+    </div>
+    <div class="scene-grid grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="scene-card fade-in" style="animation-delay: 0.7s">
+        <div class="scan-line"></div>
+        <div class="p-4 flex items-center justify-between" style="border-bottom: 1px solid var(--border);">
+          <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-lg flex items-center justify-center" style="background: rgba(255, 59, 78, 0.12);"><i class="fa-solid fa-code" style="color: var(--danger); font-size: 14px;"></i></div><div><h3 class="font-semibold text-sm">Hardcoded Credentials</h3><p class="text-xs" style="color: var(--muted);">config.py — "just for testing"</p></div></div>
+          <span class="severity-badge severity-critical"><i class="fa-solid fa-circle-exclamation" style="font-size: 8px;"></i> Critical</span>
+        </div>
+        <div class="p-4">
+          <div class="ide-window">
+            <div class="ide-titlebar"><div class="ide-dot" style="background:#ff5f57;"></div><div class="ide-dot" style="background:#febc2e;"></div><div class="ide-dot" style="background:#28c840;"></div><span class="mono text-xs ml-3" style="color:var(--muted);">config.py</span></div>
+            <div class="flex" style="border-bottom:1px solid var(--border);"><div class="ide-tab active">config.py</div><div class="ide-tab">.env</div></div>
+            <div class="ide-content mono" style="font-size:11px;">
+              <div><span class="line-num">1</span><span class="cm"># TODO: move to env vars before prod</span></div>
+              <div><span class="line-num">2</span><span class="cm"># (will definitely do this later)</span></div>
+              <div><span class="line-num">3</span></div>
+              <div><span class="line-num">4</span><span class="kw">DB_HOST</span> <span class="op">=</span> <span class="str">"prod-db.internal.corp"</span></div>
+              <div><span class="line-num">5</span><span class="kw">DB_USER</span> <span class="op">=</span> <span class="str">"admin"</span></div>
+              <div><span class="line-num">6</span><span class="kw">DB_PASS</span> <span class="op">=</span> <span class="danger-text">"&lt;redacted-password&gt;"</span></div>
+              <div><span class="line-num">7</span></div>
+              <div><span class="line-num">8</span><span class="kw">AWS_KEY</span> <span class="op">=</span> <span class="danger-text">"&lt;redacted-access-key&gt;"</span></div>
+              <div><span class="line-num">9</span><span class="kw">AWS_SECRET</span> <span class="op">=</span> <span class="danger-text">"&lt;redacted-secret-key&gt;"</span></div>
+              <div><span class="line-num">10</span></div>
+              <div><span class="line-num">11</span><span class="kw">STRIPE_KEY</span> <span class="op">=</span> <span class="danger-text">"&lt;redacted-api-key&gt;"</span></div>
+              <div><span class="line-num">12</span><span class="cm"># ^^ test key, it's fine</span></div>
+            </div>
+          </div>
+          <div class="mt-3 p-2 rounded-lg flex items-center gap-2" style="background:rgba(255,59,78,0.06);border:1px solid rgba(255,59,78,0.12);"><i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);font-size:11px;"></i><span class="text-xs" style="color:var(--danger);">Committed to main 47 days ago. "test key" is sk_live.</span></div>
+        </div>
+      </div>
+
+      <div class="scene-card fade-in" style="animation-delay: 0.85s">
+        <div class="scan-line" style="animation-delay:-1.5s;"></div>
+        <div class="p-4 flex items-center justify-between" style="border-bottom:1px solid var(--border);">
+          <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:rgba(255,170,44,0.12);"><i class="fa-solid fa-file-csv" style="color:var(--warning);font-size:14px;"></i></div><div><h3 class="font-semibold text-sm">Sensitive CSV in IDE</h3><p class="text-xs" style="color:var(--muted);">users_export.csv — 12,847 rows</p></div></div>
+          <span class="severity-badge severity-critical"><i class="fa-solid fa-circle-exclamation" style="font-size:8px;"></i> Critical</span>
+        </div>
+        <div class="p-4">
+          <div class="ide-window">
+            <div class="ide-titlebar"><div class="ide-dot" style="background:#ff5f57;"></div><div class="ide-dot" style="background:#febc2e;"></div><div class="ide-dot" style="background:#28c840;"></div><span class="mono text-xs ml-3" style="color:var(--muted);">users_export.csv</span></div>
+            <div class="flex" style="border-bottom:1px solid var(--border);"><div class="ide-tab active">users_export.csv</div><div class="ide-tab">schema.sql</div></div>
+            <div class="ide-content" style="padding:0;overflow-x:auto;">
+              <table class="csv-table mono">
+                <thead><tr><th>id</th><th>email</th><th>full_name</th><th>password_hash</th><th>ssn</th><th>credit_card</th></tr></thead>
+                <tbody>
+                  <tr><td>1001</td><td>j.smith@corp.com</td><td>John Smith</td><td class="leaked secret-blur">$2b$12$LJ3m...</td><td class="leaked secret-blur">487-23-...</td><td class="leaked secret-blur">4532-XX...</td></tr>
+                  <tr><td>1002</td><td>a.johnson@corp.com</td><td>Alice Johnson</td><td class="leaked secret-blur">$2b$12$Kx9a...</td><td class="leaked secret-blur">321-91-...</td><td class="leaked secret-blur">5412-XX...</td></tr>
+                  <tr><td>1003</td><td>m.williams@corp.com</td><td>Mike Williams</td><td class="leaked secret-blur">$2b$12$Pq2b...</td><td class="leaked secret-blur">556-44-...</td><td class="leaked secret-blur">3782-XX...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="mt-3 p-2 rounded-lg flex items-center gap-2" style="background:rgba(255,170,44,0.06);border:1px solid rgba(255,170,44,0.12);"><i class="fa-solid fa-eye" style="color:var(--warning);font-size:11px;"></i><span class="text-xs" style="color:var(--warning);">12,847 PII records visible. IDE extensions can read this.</span></div>
+        </div>
+      </div>
+
+      <div class="scene-card fade-in" style="animation-delay: 1.0s">
+        <div class="scan-line" style="animation-delay:-3s;"></div>
+        <div class="p-4 flex items-center justify-between" style="border-bottom:1px solid var(--border);">
+          <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:rgba(124,92,255,0.12);"><i class="fa-solid fa-robot" style="color:var(--accent);font-size:14px;"></i></div><div><h3 class="font-semibold text-sm">Credentials to Copilot Chat</h3><p class="text-xs" style="color:var(--muted);">VS Code Copilot — debugging</p></div></div>
+          <span class="severity-badge severity-critical"><i class="fa-solid fa-circle-exclamation" style="font-size:8px;"></i> Critical</span>
+        </div>
+        <div class="p-4">
+          <div class="ide-window">
+            <div class="ide-titlebar"><div class="ide-dot" style="background:#ff5f57;"></div><div class="ide-dot" style="background:#febc2e;"></div><div class="ide-dot" style="background:#28c840;"></div><span class="mono text-xs ml-3"><i class="fa-brands fa-github" style="color:var(--fg);"></i> Copilot Chat</span><span class="ml-auto text-xs px-2 py-0.5 rounded" style="background:rgba(124,92,255,0.15);color:var(--accent);font-size:9px;">LIVE</span></div>
+            <div class="p-4 flex flex-col gap-3" style="min-height:180px;">
+              <div class="chat-bubble chat-user">Getting 401 on Postgres. Creds: <span class="mono danger-text" style="font-size:11px;">host=pg-prod user=sa password=&lt;redacted&gt;</span><br>Help fix the connection string?</div>
+              <div class="chat-bubble chat-ai"><div class="flex items-center gap-2 mb-1"><i class="fa-solid fa-robot" style="color:var(--accent);font-size:10px;"></i><span class="text-xs font-semibold" style="color:var(--accent);">Copilot</span></div>Try: <span class="mono" style="font-size:11px;">postgresql://<span class="danger-text">sa:&lt;redacted&gt;</span>@pg-prod:5432/db</span></div>
+              <div class="chat-bubble chat-user">Also my AWS key is <span class="mono danger-text" style="font-size:11px;">&lt;redacted-access-key&gt;</span> — need it in boto3</div>
+            </div>
+          </div>
+          <div class="mt-3 p-2 rounded-lg flex items-center gap-2" style="background:rgba(255,59,78,0.06);border:1px solid rgba(255,59,78,0.12);"><i class="fa-solid fa-upload" style="color:var(--danger);font-size:11px;"></i><span class="text-xs" style="color:var(--danger);">Credentials sent to GitHub servers, OpenAI API, stored in history.</span></div>
+        </div>
+      </div>
+
+      <div class="scene-card fade-in" style="animation-delay: 1.15s">
+        <div class="scan-line" style="animation-delay:-0.5s;"></div>
+        <div class="warning-stripe">
+          <div class="p-4 flex items-center justify-between" style="border-bottom:1px solid var(--border);">
+            <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:rgba(255,59,78,0.12);"><i class="fa-solid fa-book-open" style="color:var(--danger);font-size:14px;"></i></div><div><h3 class="font-semibold text-sm">Notebook with Secrets</h3><p class="text-xs" style="color:var(--muted);">analysis.ipynb — on GitHub</p></div></div>
+            <span class="severity-badge severity-high"><i class="fa-solid fa-triangle-exclamation" style="font-size:8px;"></i> High</span>
+          </div>
+        </div>
+        <div class="p-4">
+          <div class="ide-window">
+            <div class="ide-titlebar"><div class="ide-dot" style="background:#ff5f57;"></div><div class="ide-dot" style="background:#febc2e;"></div><div class="ide-dot" style="background:#28c840;"></div><span class="mono text-xs ml-3"><i class="fa-brands fa-python" style="color:#3572A5;"></i> analysis.ipynb</span><span class="ml-auto flex items-center gap-1 text-xs" style="color:var(--muted);"><i class="fa-solid fa-code-branch" style="font-size:9px;"></i> main</span></div>
+            <div class="p-3 flex flex-col gap-2 mono" style="font-size:11px;">
+              <div class="notebook-cell code"><span class="kw">import</span> pandas <span class="kw">as</span> pd<br><span class="kw">from</span> sqlalchemy <span class="kw">import</span> create_engine<br><br><span class="var">engine</span> <span class="op">=</span> <span class="fn">create_engine</span>(<span class="str">f"postgresql://<span class="danger-text">admin:&lt;redacted&gt;@db.corp/analytics</span>"</span>)</div>
+              <div class="notebook-cell output"><span style="color:var(--safe);">Engine([GHOSTKEY:CONNECTION_STRING:49f887])</span></div>
+              <div class="notebook-cell code"><span class="var">openai.api_key</span> <span class="op">=</span> <span class="str">"<span class="danger-text">&lt;redacted-api-key&gt;</span>"</span><br><span class="var">response</span> <span class="op">=</span> openai.<span class="fn">chat.completions</span>.<span class="fn">create</span>(...)</div>
+              <div class="notebook-cell output"><span style="color:var(--safe);">{'usage': {'total_tokens': 1847}, ...}</span></div>
+            </div>
+          </div>
+          <div class="mt-3 p-2 rounded-lg flex items-center gap-2" style="background:rgba(255,59,78,0.06);border:1px solid rgba(255,59,78,0.12);"><i class="fa-solid fa-globe" style="color:var(--danger);font-size:11px;"></i><span class="text-xs" style="color:var(--danger);">Pushed to public repo. Source cells contain plaintext keys.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LEAK PATH -->
+  <section class="mb-14 fade-in" style="animation-delay: 1.3s">
+    <div class="p-6 rounded-2xl relative overflow-hidden" style="background:var(--bg-elevated);border:1px solid var(--border);">
+      <div class="glow-blob" style="width:200px;height:200px;background:var(--danger-glow);top:50%;left:50%;transform:translate(-50%,-50%);"></div>
+      <h2 class="text-xl font-bold mb-2 relative z-10">The Leak Path</h2>
+      <p class="text-sm mb-8 relative z-10" style="color:var(--muted);">How a single credential travels when shared with an LLM tool</p>
+      <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-4 relative z-10">
+        <div class="flex flex-col items-center gap-2 p-4 rounded-xl" style="background:var(--card);border:1px solid var(--border);min-width:100px;"><div class="w-10 h-10 rounded-full flex items-center justify-center" style="background:rgba(255,59,78,0.12);"><i class="fa-solid fa-keyboard" style="color:var(--danger);"></i></div><span class="text-xs font-semibold text-center">Developer</span><span class="text-xs text-center" style="color:var(--danger);">types password</span></div>
+        <i class="fa-solid fa-chevron-right hidden sm:block" style="color:var(--danger);opacity:0.4;"></i><i class="fa-solid fa-chevron-down sm:hidden" style="color:var(--danger);opacity:0.4;"></i>
+        <div class="flex flex-col items-center gap-2 p-4 rounded-xl" style="background:var(--card);border:1px solid var(--border);min-width:100px;"><div class="w-10 h-10 rounded-full flex items-center justify-center" style="background:rgba(124,92,255,0.12);"><i class="fa-solid fa-puzzle-piece" style="color:var(--accent);"></i></div><span class="text-xs font-semibold text-center">VS Code</span><span class="text-xs text-center" style="color:var(--muted);">intercepts</span></div>
+        <i class="fa-solid fa-chevron-right hidden sm:block" style="color:var(--danger);opacity:0.4;"></i><i class="fa-solid fa-chevron-down sm:hidden" style="color:var(--danger);opacity:0.4;"></i>
+        <div class="flex flex-col items-center gap-2 p-4 rounded-xl" style="background:var(--card);border:1px solid var(--border);min-width:100px;"><div class="w-10 h-10 rounded-full flex items-center justify-center" style="background:rgba(255,170,44,0.12);"><i class="fa-solid fa-server" style="color:var(--warning);"></i></div><span class="text-xs font-semibold text-center">GitHub</span><span class="text-xs text-center" style="color:var(--muted);">logged</span></div>
+        <i class="fa-solid fa-chevron-right hidden sm:block" style="color:var(--danger);opacity:0.4;"></i><i class="fa-solid fa-chevron-down sm:hidden" style="color:var(--danger);opacity:0.4;"></i>
+        <div class="flex flex-col items-center gap-2 p-4 rounded-xl" style="background:var(--card);border:1px solid var(--border);min-width:100px;"><div class="w-10 h-10 rounded-full flex items-center justify-center" style="background:rgba(255,59,78,0.12);"><i class="fa-solid fa-brain" style="color:var(--danger);"></i></div><span class="text-xs font-semibold text-center">LLM API</span><span class="text-xs text-center" style="color:var(--muted);">processed</span></div>
+        <i class="fa-solid fa-chevron-right hidden sm:block" style="color:var(--danger);opacity:0.4;"></i><i class="fa-solid fa-chevron-down sm:hidden" style="color:var(--danger);opacity:0.4;"></i>
+        <div class="flex flex-col items-center gap-2 p-4 rounded-xl" style="background:rgba(255,59,78,0.08);border:1px solid rgba(255,59,78,0.3);min-width:100px;"><div class="w-10 h-10 rounded-full flex items-center justify-center" style="background:rgba(255,59,78,0.2);"><i class="fa-solid fa-database" style="color:var(--danger);"></i></div><span class="text-xs font-semibold text-center">Log</span><span class="text-xs text-center" style="color:var(--danger);">30-90 days+</span></div>
+      </div>
+      <div class="mt-6 p-3 rounded-xl flex items-start gap-3 relative z-10" style="background:rgba(255,59,78,0.05);border:1px solid rgba(255,59,78,0.15);"><i class="fa-solid fa-burst mt-0.5" style="color:var(--danger);"></i><div><p class="text-sm font-semibold" style="color:var(--danger);">Each touchpoint is a potential breach</p><p class="text-xs mt-1" style="color:var(--muted);">Plaintext across 4+ systems with different retention policies and access controls.</p></div></div>
+    </div>
+  </section>
+
+  <!-- THE IRONY -->
+  <section class="mb-6 fade-in" style="animation-delay: 1.5s">
+    <div class="p-6 sm:p-8 rounded-2xl relative overflow-hidden" style="background:linear-gradient(135deg,rgba(255,59,78,0.08),rgba(255,170,44,0.05));border:1px solid rgba(255,59,78,0.2);">
+      <div class="flex flex-col md:flex-row items-start gap-6">
+        <div class="flex-shrink-0 w-16 h-16 rounded-2xl flex items-center justify-center" style="background:rgba(255,59,78,0.12);"><i class="fa-solid fa-mask" style="color:var(--danger);font-size:28px;"></i></div>
+        <div>
+          <h2 class="text-xl font-bold mb-3" style="color:var(--danger);">The Irony</h2>
+          <p class="text-sm leading-relaxed mb-4" style="color:var(--fg);opacity:0.85;">Developers adopted LLMs to move <em>faster</em>. But skipping security hygiene creates vulnerabilities that take <strong>orders of magnitude more time</strong> to remediate.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="p-3 rounded-lg" style="background:rgba(0,0,0,0.2);"><div class="text-xs font-semibold" style="color:var(--muted);">Time saved by AI shortcut</div><div class="text-lg font-bold" style="color:var(--safe);">~5 minutes</div></div>
+            <div class="p-3 rounded-lg" style="background:rgba(0,0,0,0.2);"><div class="text-xs font-semibold" style="color:var(--muted);">Time to remediate leaked cred</div><div class="text-lg font-bold" style="color:var(--warning);">~4–72 hours</div></div>
+            <div class="p-3 rounded-lg" style="background:rgba(0,0,0,0.2);"><div class="text-xs font-semibold" style="color:var(--muted);">Cost of breach (avg)</div><div class="text-lg font-bold" style="color:var(--danger);">$4.45M</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ GHOSTKEY DIVIDER ═══ -->
+  <div class="ghost-divider my-16 fade-in" style="animation-delay:1.6s"></div>
+
+  <!-- GHOSTKEY HERO -->
+  <section class="mb-14 fade-in" style="animation-delay:1.7s">
+    <div class="text-center mb-10">
+      <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full mb-6" style="background:var(--ghost-dim);border:1px solid rgba(0,212,255,0.2);"><i class="fa-solid fa-shield-halved" style="color:var(--ghost);font-size:12px;"></i><span class="text-xs font-semibold tracking-wider uppercase" style="color:var(--ghost);">The Solution</span></div>
+      <h2 class="text-5xl sm:text-6xl md:text-7xl font-black tracking-tight mb-4 ghost-logo">GhostKey</h2>
+      <p class="text-lg sm:text-xl max-w-3xl mx-auto" style="color:var(--muted);line-height:1.7;">A <span style="color:var(--ghost);font-weight:600;">local-first secret firewall</span> for the AI coding era.<br>Secrets never reach AI tools. Not in files. Not in buffers. Not in prompts.</p>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-10">
+      <div class="p-5 rounded-xl relative overflow-hidden" style="background:rgba(255,59,78,0.04);border:1px solid rgba(255,59,78,0.2);">
+        <div class="flex items-center gap-2 mb-4"><div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:rgba(255,59,78,0.15);"><i class="fa-solid fa-xmark" style="color:var(--danger);"></i></div><span class="text-sm font-bold" style="color:var(--danger);">Without GhostKey</span></div>
+        <div class="ide-window">
+          <div class="ide-titlebar"><div class="ide-dot" style="background:#ff5f57;"></div><div class="ide-dot" style="background:#febc2e;"></div><div class="ide-dot" style="background:#28c840;"></div><span class="mono text-xs ml-3" style="color:var(--muted);">config.py</span></div>
+          <div class="ide-content mono" style="font-size:11px;min-height:90px;">
+            <div><span class="line-num">1</span><span class="kw">DB_PASS</span> <span class="op">=</span> <span class="danger-text">"&lt;redacted-password&gt;"</span></div>
+            <div><span class="line-num">2</span><span class="kw">AWS_KEY</span> <span class="op">=</span> <span class="danger-text">"&lt;redacted-access-key&gt;"</span></div>
+            <div><span class="line-num">3</span><span class="kw">API_TOKEN</span> <span class="op">=</span> <span class="danger-text">"&lt;redacted-token&gt;"</span></div>
+          </div>
+        </div>
+        <div class="mt-3 flex items-center gap-2 text-xs" style="color:var(--danger);"><i class="fa-solid fa-robot"></i> AI reads plaintext <i class="fa-solid fa-arrow-right mx-1" style="opacity:0.4;"></i> <i class="fa-solid fa-server"></i> Sent to remote <i class="fa-solid fa-arrow-right mx-1" style="opacity:0.4;"></i> <i class="fa-solid fa-skull-crossbones"></i> Leaked</div>
+      </div>
+      <div class="p-5 rounded-xl relative overflow-hidden" style="background:rgba(0,212,255,0.04);border:1px solid rgba(0,212,255,0.2);">
+        <div class="ghost-scan-line"></div>
+        <div class="flex items-center gap-2 mb-4"><div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:rgba(0,212,255,0.15);"><i class="fa-solid fa-check" style="color:var(--ghost);"></i></div><span class="text-sm font-bold" style="color:var(--ghost);">With GhostKey</span><span class="ghost-badge ml-auto" style="font-size:9px;padding:2px 8px;"><i class="fa-solid fa-shield-halved" style="font-size:8px;"></i> Protected</span></div>
+        <div class="ide-window">
+          <div class="ide-titlebar"><div class="ide-dot" style="background:#ff5f57;"></div><div class="ide-dot" style="background:#febc2e;"></div><div class="ide-dot" style="background:#28c840;"></div><span class="mono text-xs ml-3" style="color:var(--muted);">config.py</span><span class="ml-auto mono text-xs" style="color:var(--ghost);font-size:9px;"><i class="fa-solid fa-ghost"></i> Active</span></div>
+          <div class="ide-content mono" style="font-size:11px;min-height:90px;">
+            <div><span class="line-num">1</span><span class="kw">DB_PASS</span> <span class="op">=</span> <span class="ghost-text">[GHOSTKEY:DB_PASS:6c05f6]</span></div>
+            <div><span class="line-num">2</span><span class="kw">AWS_KEY</span> <span class="op">=</span> <span class="ghost-text">[GHOSTKEY:AWS_KEY:a3b91e]</span></div>
+            <div><span class="line-num">3</span><span class="kw">API_TOKEN</span> <span class="op">=</span> <span class="ghost-text">[GHOSTKEY:API_TOKEN:f72d04]</span></div>
+          </div>
+        </div>
+        <div class="mt-3 flex items-center gap-2 text-xs" style="color:var(--ghost);"><i class="fa-solid fa-robot"></i> AI reads aliases <i class="fa-solid fa-arrow-right mx-1" style="opacity:0.4;"></i> <i class="fa-solid fa-vault"></i> Vault <i class="fa-solid fa-arrow-right mx-1" style="opacity:0.4;"></i> <i class="fa-solid fa-lock"></i> Safe</div>
+      </div>
+    </div>
+    <div class="p-5 rounded-xl text-center" style="background:var(--card);border:1px solid var(--border);">
+      <p class="text-base sm:text-lg font-medium" style="color:var(--fg);line-height:1.7;">AI coding tools read files, editor buffers, prompts, and workspace context <em>continuously</em>.<br>A secret can leak <span style="color:var(--danger);font-weight:700;">long before</span> a commit, push, or security scan ever runs.<br><span style="color:var(--ghost);font-weight:700;">GhostKey closes those earlier leak paths.</span></p>
+    </div>
+  </section>
+
+  <!-- HOW IT WORKS -->
+  <section class="mb-14 fade-in" style="animation-delay:1.8s">
+    <div class="flex items-center gap-3 mb-6"><div class="w-1 h-8 rounded-full" style="background:var(--ghost);"></div><h2 class="text-2xl font-bold">How GhostKey Works</h2></div>
+    <div class="p-6 rounded-2xl relative overflow-hidden" style="background:var(--bg-elevated);border:1px solid var(--border);">
+      <div class="glow-blob" style="width:300px;height:300px;background:var(--ghost-glow);top:-100px;right:-50px;"></div>
+      <div class="arch-flow flex flex-wrap items-center justify-center gap-3 sm:gap-4 relative z-10 mb-8">
+        <div class="arch-node" style="min-width:110px;"><div class="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2" style="background:rgba(255,59,78,0.12);"><i class="fa-solid fa-file-code" style="color:var(--danger);"></i></div><div class="text-xs font-semibold">Your Files</div><div class="text-xs mt-1" style="color:var(--danger);">contain secrets</div></div>
+        <i class="fa-solid fa-arrow-right arch-arrow hidden sm:block"></i><i class="fa-solid fa-arrow-down arch-arrow sm:hidden"></i>
+        <div class="arch-node firewall" style="min-width:150px;padding:18px;"><div class="ghost-badge mb-2 mx-auto" style="width:fit-content;"><i class="fa-solid fa-ghost" style="font-size:10px;"></i> GhostKey</div><div class="text-xs font-bold" style="color:var(--ghost);">Watcher + Buffer Interception</div><div class="text-xs mt-1" style="color:var(--muted);">replaces with aliases</div></div>
+        <i class="fa-solid fa-arrow-right arch-arrow hidden sm:block"></i><i class="fa-solid fa-arrow-down arch-arrow sm:hidden"></i>
+        <div class="arch-node" style="min-width:110px;"><div class="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2" style="background:rgba(0,212,255,0.12);"><i class="fa-solid fa-file-lines" style="color:var(--ghost);"></i></div><div class="text-xs font-semibold">Redacted Files</div><div class="text-xs mt-1" style="color:var(--ghost);">only aliases</div></div>
+        <i class="fa-solid fa-arrow-right arch-arrow hidden sm:block"></i><i class="fa-solid fa-arrow-down arch-arrow sm:hidden"></i>
+        <div class="arch-node" style="min-width:110px;"><div class="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2" style="background:rgba(124,92,255,0.12);"><i class="fa-solid fa-robot" style="color:var(--accent);"></i></div><div class="text-xs font-semibold">AI Tools</div><div class="text-xs mt-1" style="color:var(--safe);">see nothing sensitive</div></div>
+      </div>
+      <div class="flex justify-center mb-6 relative z-10"><div class="p-4 rounded-xl flex items-center gap-4" style="background:linear-gradient(135deg,rgba(0,212,255,0.06),rgba(0,230,138,0.04));border:1px solid rgba(0,212,255,0.15);max-width:480px;"><div class="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style="background:rgba(0,212,255,0.12);"><i class="fa-solid fa-vault" style="color:var(--ghost);font-size:18px;"></i></div><div><div class="text-sm font-bold" style="color:var(--ghost);">Encrypted Local Vault</div><div class="text-xs mt-1" style="color:var(--muted);">Machine-locked. Restored only via <span class="mono" style="color:var(--ghost);">ghostkey run</span>, then immediately re-redacted.</div></div></div></div>
+      <div class="flex flex-col sm:flex-row items-stretch justify-center gap-3 relative z-10">
+        <div class="p-3 rounded-lg flex items-center gap-3 flex-1" style="background:var(--card);border:1px solid var(--border);"><div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style="background:rgba(0,212,255,0.1);"><i class="fa-solid fa-eye" style="color:var(--ghost);font-size:12px;"></i></div><div><div class="text-xs font-semibold">Layer 1: File Watcher</div><div class="text-xs" style="color:var(--muted);">Real-time redaction on disk</div></div></div>
+        <div class="p-3 rounded-lg flex items-center gap-3 flex-1" style="background:var(--card);border:1px solid var(--border);"><div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style="background:rgba(0,212,255,0.1);"><i class="fa-solid fa-pen-nib" style="color:var(--ghost);font-size:12px;"></i></div><div><div class="text-xs font-semibold">Layer 2: Buffer Interception</div><div class="text-xs" style="color:var(--muted);">VS Code editor buffer scan</div></div></div>
+        <div class="p-3 rounded-lg flex items-center gap-3 flex-1" style="background:var(--card);border:1px solid var(--border);"><div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style="background:rgba(0,212,255,0.1);"><i class="fa-solid fa-comment-dots" style="color:var(--ghost);font-size:12px;"></i></div><div><div class="text-xs font-semibold">Layer 3: Claude Code Hooks</div><div class="text-xs" style="color:var(--muted);">Prompt-level interception</div></div></div>
+        <div class="p-3 rounded-lg flex items-center gap-3 flex-1" style="background:var(--card);border:1px solid var(--border);"><div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style="background:rgba(0,212,255,0.1);"><i class="fa-solid fa-code-branch" style="color:var(--ghost);font-size:12px;"></i></div><div><div class="text-xs font-semibold">Layer 4: Git Pre-Push</div><div class="text-xs" style="color:var(--muted);">Last line of defense</div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="mb-14 fade-in" style="animation-delay:1.9s">
+    <div class="flex items-center gap-3 mb-6"><div class="w-1 h-8 rounded-full" style="background:var(--ghost);"></div><h2 class="text-2xl font-bold">Feature Overview</h2></div>
+    <div class="feature-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div class="ghost-card p-5"><div class="ghost-scan-line"></div><div class="feat-icon mb-3" style="background:rgba(0,212,255,0.1);"><i class="fa-solid fa-eye" style="color:var(--ghost);"></i></div><h3 class="text-sm font-bold mb-1">Real-time File Redaction</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Watches project directory and replaces secrets with stable aliases as files change on disk.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(0,212,255,0.04);color:var(--ghost);">ghostkey watch .</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(124,92,255,0.1);"><i class="fa-solid fa-pen-nib" style="color:var(--accent);"></i></div><h3 class="text-sm font-bold mb-1">VS Code Buffer Interception</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Scans editor buffers with 120ms debounce via onDidChangeTextDocument.</p><div class="mt-3 flex items-center gap-2 text-xs" style="color:var(--accent);"><i class="fa-solid fa-mouse-pointer"></i> Alias hover previews</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(0,230,138,0.1);"><i class="fa-solid fa-vault" style="color:var(--safe);"></i></div><h3 class="text-sm font-bold mb-1">Encrypted Local Vault</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Machine-locked encrypted storage. Deterministic aliases: same secret always maps to same hash.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(0,230,138,0.04);color:var(--safe);">ghostkey status</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(255,170,44,0.1);"><i class="fa-solid fa-play" style="color:var(--warning);"></i></div><h3 class="text-sm font-bold mb-1">Runtime Restore</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Temporarily refills secrets for execution, then immediately re-redacts.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(255,170,44,0.04);color:var(--warning);">ghostkey run -d . -- python3 app.py</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(0,212,255,0.1);"><i class="fa-solid fa-magnifying-glass" style="color:var(--ghost);"></i></div><h3 class="text-sm font-bold mb-1">Non-Destructive Scan</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Scan without modifying files. Perfect for CI and audits.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(0,212,255,0.04);color:var(--ghost);">ghostkey scan .</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(0,230,138,0.1);"><i class="fa-solid fa-file-export" style="color:var(--safe);"></i></div><h3 class="text-sm font-bold mb-1">Safe Export</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Export redacted copies for sharing or sending to AI tools.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(0,230,138,0.04);color:var(--safe);">ghostkey safe-export ./config --out-dir ./safe</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(124,92,255,0.1);"><i class="fa-solid fa-desktop" style="color:var(--accent);"></i></div><h3 class="text-sm font-bold mb-1">Browser Dashboard</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Local web UI for vault inspection, config management, AI-assisted policy.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(124,92,255,0.04);color:var(--accent);">ghostkey ui --port 7437 --dir .</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(0,212,255,0.1);"><i class="fa-solid fa-sliders" style="color:var(--ghost);"></i></div><h3 class="text-sm font-bold mb-1">Two-Level Config</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Global + per-workspace overrides. Live reload on change.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(0,212,255,0.04);color:var(--ghost);">ghostkey init . --defaults</div></div>
+      <div class="ghost-card p-5"><div class="feat-icon mb-3" style="background:rgba(255,170,44,0.1);"><i class="fa-solid fa-terminal" style="color:var(--warning);"></i></div><h3 class="text-sm font-bold mb-1">Environment Export</h3><p class="text-xs" style="color:var(--muted);line-height:1.6;">Inject vault secrets into your environment without writing files.</p><div class="mt-3 mono text-xs p-2 rounded" style="background:rgba(255,170,44,0.04);color:var(--warning);">eval "$(ghostkey export-env)"</div></div>
+    </div>
+  </section>
+
+  <!-- DEFENSIVE INTEGRATIONS -->
+  <section class="mb-14 fade-in" style="animation-delay:2.0s">
+    <div class="flex items-center gap-3 mb-6"><div class="w-1 h-8 rounded-full" style="background:var(--ghost);"></div><h2 class="text-2xl font-bold">Defensive Integrations</h2></div>
+    <div class="defender-grid grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="ghost-card">
+        <div class="ghost-scan-line"></div>
+        <div class="p-4 flex items-center justify-between" style="border-bottom:1px solid var(--border);"><div class="flex items-center gap-3"><div class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:rgba(255,59,78,0.12);"><i class="fa-solid fa-code-branch" style="color:var(--danger);font-size:14px;"></i></div><div><h3 class="font-semibold text-sm">Git Pre-Push Hook</h3><p class="text-xs" style="color:var(--muted);">Last line of defense</p></div></div><span class="severity-badge severity-safe"><i class="fa-solid fa-shield-halved" style="font-size:8px;"></i> Blocking</span></div>
+        <div class="p-4">
+          <div class="ghost-terminal"><div class="ghost-terminal-header"><div class="ide-dot" style="background:#ff5f57;width:8px;height:8px;"></div><div class="ide-dot" style="background:#febc2e;width:8px;height:8px;"></div><div class="ide-dot" style="background:#28c840;width:8px;height:8px;"></div><span class="mono" style="font-size:10px;color:var(--muted);">terminal</span></div>
+          <div class="ghost-terminal-body" style="font-size:11px;line-height:2;">
+            <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">git push -u origin main</span></div>
+            <div class="ghost-output">[GhostKey] Scanning for exposed secrets...</div>
+            <div><span class="ghost-warn">[GhostKey] ⚠️  PUSH BLOCKED</span></div>
+            <div class="ghost-output">  <span style="color:var(--danger);">.rustc_info.json</span></div>
+            <div class="ghost-output">    <span class="ghost-error">detected-token-label</span> &lt;redacted-token-fragment&gt;</div>
+            <div class="ghost-error">  Found 2 exposed secrets in 1 file.</div>
+            <div class="ghost-output">Run <span class="ghost-alias">'ghostkey watch .'</span> first.</div>
+            <div class="ghost-error">error: failed to push</div>
+          </div></div>
+        </div>
+      </div>
+      <div class="ghost-card">
+        <div class="ghost-scan-line" style="animation-delay:-2s;"></div>
+        <div class="p-4 flex items-center justify-between" style="border-bottom:1px solid var(--border);"><div class="flex items-center gap-3"><div class="w-9 h-9 rounded-lg flex items-center justify-center" style="background:rgba(124,92,255,0.12);"><i class="fa-solid fa-comment-dots" style="color:var(--accent);font-size:14px;"></i></div><div><h3 class="font-semibold text-sm">Claude Code Plugin</h3><p class="text-xs" style="color:var(--muted);">Prompt-level interception</p></div></div><span class="severity-badge severity-safe"><i class="fa-solid fa-shield-halved" style="font-size:8px;"></i> Intercepting</span></div>
+        <div class="p-4">
+          <div class="grid grid-cols-2 gap-3 mb-3">
+            <div><div class="text-xs font-semibold mb-2 flex items-center gap-1" style="color:var(--danger);"><i class="fa-solid fa-xmark" style="font-size:10px;"></i> Without</div><div class="p-2 rounded-lg" style="background:rgba(255,59,78,0.04);border:1px solid rgba(255,59,78,0.15);font-size:11px;line-height:1.6;"><div style="color:var(--muted);font-size:10px;">You:</div><div>My password is <span class="danger-text">Pr0d$ecure!</span></div><div style="color:var(--muted);font-size:10px;margin-top:4px;"><i class="fa-solid fa-arrow-right" style="font-size:8px;"></i> Sent to Claude</div></div></div>
+            <div><div class="text-xs font-semibold mb-2 flex items-center gap-1" style="color:var(--ghost);"><i class="fa-solid fa-check" style="font-size:10px;"></i> With GhostKey</div><div class="p-2 rounded-lg" style="background:rgba(0,212,255,0.04);border:1px solid rgba(0,212,255,0.15);font-size:11px;line-height:1.6;"><div style="color:var(--muted);font-size:10px;">You:</div><div>My password is <span class="ghost-blocked"><i class="fa-solid fa-ban" style="font-size:8px;"></i> REDACTED</span></div><div style="color:var(--ghost);font-size:10px;margin-top:4px;"><i class="fa-solid fa-shield-halved" style="font-size:8px;"></i> Blocked</div></div></div>
+          </div>
+          <div class="p-3 rounded-lg" style="background:var(--card);border:1px solid var(--border);">
+            <div class="text-xs font-semibold mb-2" style="color:var(--ghost);">How it works</div>
+            <div class="flex flex-col gap-2">
+              <div class="flex items-start gap-2 text-xs" style="color:var(--muted);"><span class="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center" style="background:rgba(0,212,255,0.1);color:var(--ghost);font-size:9px;">1</span><span>Sensitive field detected in prompt</span></div>
+              <div class="flex items-start gap-2 text-xs" style="color:var(--muted);"><span class="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center" style="background:rgba(0,212,255,0.1);color:var(--ghost);font-size:9px;">2</span><span>Placeholder sent instead</span></div>
+              <div class="flex items-start gap-2 text-xs" style="color:var(--safe);"><span class="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center" style="background:rgba(0,230,138,0.1);color:var(--safe);font-size:9px;"><i class="fa-solid fa-check" style="font-size:7px;"></i></span><span>Real value stays local, never transmitted</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REPO + CONFIG -->
+  <section class="mb-14 fade-in" style="animation-delay:2.1s">
+    <div class="flex items-center gap-3 mb-6"><div class="w-1 h-8 rounded-full" style="background:var(--ghost);"></div><h2 class="text-2xl font-bold">Repository & Config</h2></div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="ghost-card p-5">
+        <div class="repo-tree"><div><span class="repo-folder"><i class="fa-solid fa-folder" style="font-size:11px;"></i> ghostkey-rs/</span> <span class="repo-lang">Rust 86.4%</span></div><div style="padding-left:20px;"><span class="repo-file"><i class="fa-solid fa-gear" style="font-size:10px;"></i> CLI, watcher, vault, hooks, UI</span></div><div class="mt-2"><span class="repo-folder"><i class="fa-solid fa-folder" style="font-size:11px;"></i> ghostkey-vscode/</span> <span class="repo-lang">TypeScript 13.6%</span></div><div style="padding-left:20px;"><span class="repo-file"><i class="fa-solid fa-puzzle-piece" style="font-size:10px;"></i> Buffer interception & hover</span></div></div>
+        <div class="mt-4"><div class="lang-bar"><div style="width:86.4%;background:var(--danger);opacity:0.7;border-radius:3px 0 0 3px;"></div><div style="width:13.6%;background:var(--accent);opacity:0.7;border-radius:0 3px 3px 0;"></div></div><div class="flex justify-between mt-2 text-xs" style="color:var(--muted);"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--danger);opacity:0.7;margin-right:4px;"></span>Rust</span><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--accent);opacity:0.7;margin-right:4px;"></span>TypeScript</span></div></div>
+      </div>
+      <div class="ghost-card p-5">
+        <div class="text-sm font-bold mb-3" style="color:var(--ghost);">Config Model</div>
+        <div class="flex flex-col gap-2">
+          <div class="p-3 rounded-lg" style="background:rgba(0,212,255,0.04);border:1px solid rgba(0,212,255,0.1);"><div class="mono text-xs font-semibold mb-1" style="color:var(--ghost);">~/.ghostkey/config.json</div><div class="text-xs" style="color:var(--muted);">Global defaults — patterns, allow/block, autostart</div></div>
+          <div class="flex justify-center"><i class="fa-solid fa-arrow-down" style="color:var(--ghost);opacity:0.3;font-size:10px;"></i></div>
+          <div class="p-3 rounded-lg" style="background:rgba(0,230,138,0.04);border:1px solid rgba(0,230,138,0.1);"><div class="mono text-xs font-semibold mb-1" style="color:var(--safe);">&lt;project&gt;/.ghostkeyrc</div><div class="text-xs" style="color:var(--muted);">Workspace overrides. Live reload on change.</div></div>
+          <div class="flex justify-center"><i class="fa-solid fa-arrow-down" style="color:var(--ghost);opacity:0.3;font-size:10px;"></i></div>
+          <div class="p-3 rounded-lg" style="background:rgba(124,92,255,0.04);border:1px solid rgba(124,92,255,0.1);"><div class="mono text-xs font-semibold mb-1" style="color:var(--accent);">~/.ghostkey/patterns.json</div><div class="text-xs" style="color:var(--muted);">External pattern pack via <span class="mono" style="color:var(--accent);">--defaults</span></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CLI -->
+  <section class="mb-14 fade-in" style="animation-delay:2.2s">
+    <div class="flex items-center gap-3 mb-6"><div class="w-1 h-8 rounded-full" style="background:var(--ghost);"></div><h2 class="text-2xl font-bold">CLI Commands</h2></div>
+    <div class="ghost-terminal"><div class="ghost-terminal-header"><div class="ide-dot" style="background:#ff5f57;width:8px;height:8px;"></div><div class="ide-dot" style="background:#febc2e;width:8px;height:8px;"></div><div class="ide-dot" style="background:#28c840;width:8px;height:8px;"></div><span class="mono" style="font-size:10px;color:var(--muted);">ghostkey — help</span></div>
+    <div class="ghost-terminal-body" style="font-size:12px;line-height:2.2;">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey watch</span> <span class="ghost-output">&lt;dir&gt;</span></div><div class="ghost-output" style="font-size:11px;">Real-time file redaction</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey scan</span> <span class="ghost-output">&lt;dir&gt;</span></div><div class="ghost-output" style="font-size:11px;">Scan without modifying files</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey status</span></div><div class="ghost-output" style="font-size:11px;">Check vault status</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey reveal</span> <span class="ghost-output">&lt;alias&gt;</span></div><div class="ghost-output" style="font-size:11px;">Reveal a specific alias</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey run -d</span> <span class="ghost-output">&lt;dir&gt; -- &lt;cmd&gt;</span></div><div class="ghost-output" style="font-size:11px;">Execute with restored secrets</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey export-env</span></div><div class="ghost-output" style="font-size:11px;">Print env exports from vault</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey safe-export</span> <span class="ghost-output">&lt;path&gt; --out-dir &lt;dir&gt;</span></div><div class="ghost-output" style="font-size:11px;">Export redacted copies</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey init .</span> <span class="ghost-output">--defaults</span></div><div class="ghost-output" style="font-size:11px;">Initialize config + patterns</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey install-claude-hooks</span></div><div class="ghost-output" style="font-size:11px;">Install Claude Code hooks</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey ui</span> <span class="ghost-output">--port 7437 --dir .</span></div><div class="ghost-output" style="font-size:11px;">Open local dashboard</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey install-hooks</span> <span class="ghost-output">--global</span></div><div class="ghost-output" style="font-size:11px;">Install git hooks globally</div>
+        <div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey autostart</span> <span class="ghost-output">&lt;dir&gt;</span></div><div class="ghost-output" style="font-size:11px;">Watch directory at login</div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- QUICK START -->
+  <section class="mb-14 fade-in" style="animation-delay:2.3s">
+    <div class="flex items-center gap-3 mb-6"><div class="w-1 h-8 rounded-full" style="background:var(--ghost);"></div><h2 class="text-2xl font-bold">Quick Start</h2></div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="ghost-card"><div class="p-3 flex items-center gap-3" style="border-bottom:1px solid var(--border);"><div class="w-8 h-8 rounded-full flex items-center justify-center" style="background:rgba(0,212,255,0.15);color:var(--ghost);font-weight:800;font-size:13px;">1</div><span class="text-sm font-bold">Build & Install</span></div><div class="p-4"><div class="ghost-terminal" style="font-size:11px;"><div class="ghost-terminal-body" style="padding:10px 14px;line-height:2;"><div><span class="ghost-prompt">$</span> <span class="ghost-cmd">cd ghostkey-rs</span></div><div><span class="ghost-prompt">$</span> <span class="ghost-cmd">cargo install --path .</span></div><div class="ghost-success"># ~/.cargo/bin/ghostkey</div></div></div><div class="mt-3 text-xs" style="color:var(--muted);">Requires: Rust stable</div></div></div>
+      <div class="ghost-card"><div class="p-3 flex items-center gap-3" style="border-bottom:1px solid var(--border);"><div class="w-8 h-8 rounded-full flex items-center justify-center" style="background:rgba(0,212,255,0.15);color:var(--ghost);font-weight:800;font-size:13px;">2</div><span class="text-sm font-bold">Initialize Config</span></div><div class="p-4"><div class="ghost-terminal" style="font-size:11px;"><div class="ghost-terminal-body" style="padding:10px 14px;line-height:2;"><div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey init . --defaults</span></div><div class="ghost-success"># config.json created</div><div class="ghost-success"># .ghostkeyrc created</div><div class="ghost-success"># patterns.json fetched</div></div></div><div class="mt-3 text-xs" style="color:var(--muted);">VS Code: Install VSIX or build</div></div></div>
+      <div class="ghost-card"><div class="p-3 flex items-center gap-3" style="border-bottom:1px solid var(--border);"><div class="w-8 h-8 rounded-full flex items-center justify-center" style="background:rgba(0,230,138,0.15);color:var(--safe);font-weight:800;font-size:13px;">3</div><span class="text-sm font-bold">Start Watching</span></div><div class="p-4"><div class="ghost-terminal" style="font-size:11px;"><div class="ghost-terminal-body" style="padding:10px 14px;line-height:2;"><div><span class="ghost-prompt">$</span> <span class="ghost-cmd">ghostkey watch .</span></div><div class="ghost-output">[GhostKey] Initial scan...</div><div class="ghost-success">[GhostKey] 5 secrets redacted</div><div class="ghost-output">[GhostKey] Watching...</div></div></div><div class="mt-3 text-xs" style="color:var(--muted);">Also: <span class="mono" style="color:var(--ghost);">ghostkey install-claude-hooks</span></div></div></div>
+    </div>
+    <div class="mt-4 p-4 rounded-xl flex flex-wrap gap-4 justify-center" style="background:var(--card);border:1px solid var(--border);"><div class="flex items-center gap-2 text-xs" style="color:var(--muted);"><i class="fa-brands fa-apple" style="color:var(--fg);"></i> macOS / Linux</div><div class="flex items-center gap-2 text-xs" style="color:var(--muted);"><i class="fa-brands fa-rust" style="color:var(--danger);"></i> Rust stable</div><div class="flex items-center gap-2 text-xs" style="color:var(--muted);"><i class="fa-brands fa-node-js" style="color:var(--safe);"></i> Node.js 20+</div><div class="flex items-center gap-2 text-xs" style="color:var(--muted);"><i class="fa-solid fa-code" style="color:var(--accent);"></i> VS Code 1.85+</div></div>
+  </section>
+
+  <!-- SECURITY NOTES -->
+  <section class="mb-14 fade-in" style="animation-delay:2.4s">
+    <div class="flex items-center gap-3 mb-6"><div class="w-1 h-8 rounded-full" style="background:var(--ghost);"></div><h2 class="text-2xl font-bold">Security Notes</h2></div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="p-4 rounded-xl flex items-start gap-3" style="background:rgba(0,230,138,0.04);border:1px solid rgba(0,230,138,0.15);"><i class="fa-solid fa-lock mt-0.5" style="color:var(--safe);font-size:13px;"></i><div><div class="text-sm font-semibold mb-1" style="color:var(--safe);">Local-First, Machine-Locked</div><p class="text-xs" style="color:var(--muted);line-height:1.6;">Vault encrypted locally. No cloud dependency.</p></div></div>
+      <div class="p-4 rounded-xl flex items-start gap-3" style="background:rgba(0,212,255,0.04);border:1px solid rgba(0,212,255,0.15);"><i class="fa-solid fa-layer-group mt-0.5" style="color:var(--ghost);font-size:13px;"></i><div><div class="text-sm font-semibold mb-1" style="color:var(--ghost);">Defense in Depth</div><p class="text-xs" style="color:var(--muted);line-height:1.6;">Additional layer alongside .gitignore, env vars, secret managers.</p></div></div>
+      <div class="p-4 rounded-xl flex items-start gap-3 sm:col-span-2" style="background:rgba(255,170,44,0.04);border:1px solid rgba(255,170,44,0.15);"><i class="fa-solid fa-triangle-exclamation mt-0.5" style="color:var(--warning);font-size:13px;"></i><div><div class="text-sm font-semibold mb-1" style="color:var(--warning);">Why Traditional Tools Aren't Enough</div><p class="text-xs" style="color:var(--muted);line-height:1.6;">Pre-commit hooks and .gitignore protect against <em>commits</em>. They do <strong>not</strong> protect against AI tools reading working files and editor buffers in real time.</p></div></div>
+    </div>
+  </section>
+
+  <!-- GAP CLOSED -->
+  <section class="mb-14 fade-in" style="animation-delay:2.5s">
+    <div class="p-6 sm:p-8 rounded-2xl relative overflow-hidden text-center" style="background:linear-gradient(135deg,rgba(0,212,255,0.08),rgba(0,230,138,0.06));border:1px solid rgba(0,212,255,0.2);">
+      <div class="glow-blob" style="width:300px;height:300px;background:var(--ghost-glow);top:-100px;left:50%;transform:translateX(-50%);"></div>
+      <div class="relative z-10">
+        <div class="text-4xl sm:text-5xl font-black ghost-logo mb-4">Gap Closed</div>
+        <p class="text-base sm:text-lg max-w-2xl mx-auto mb-8" style="color:var(--muted);line-height:1.7;">GhostKey sits between your code and every AI tool — file, editor, prompt, and git level.<br>Secrets become ghosts. AI tools see nothing.</p>
+        <div class="inline-flex flex-col sm:flex-row items-center gap-3 p-1 rounded-xl" style="background:rgba(0,0,0,0.3);">
+          <div class="flex items-center gap-2 px-5 py-3 rounded-lg" style="background:rgba(255,59,78,0.1);border:1px solid rgba(255,59,78,0.2);"><i class="fa-solid fa-unlock" style="color:var(--danger);"></i><span class="text-sm font-semibold" style="color:var(--danger);">Before: 5 leak paths</span></div>
+          <i class="fa-solid fa-arrow-right hidden sm:block" style="color:var(--ghost);font-size:20px;"></i><i class="fa-solid fa-arrow-down sm:hidden" style="color:var(--ghost);font-size:20px;"></i>
+          <div class="flex items-center gap-2 px-5 py-3 rounded-lg" style="background:rgba(0,212,255,0.1);border:1px solid rgba(0,212,255,0.2);"><i class="fa-solid fa-lock" style="color:var(--ghost);"></i><span class="text-sm font-semibold" style="color:var(--ghost);">After: 0 leak paths</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="text-center py-8 fade-in" style="animation-delay:2.6s">
+    <div class="flex items-center justify-center gap-3 mb-4"><span class="ghost-logo text-2xl">GhostKey</span><span class="text-xs px-3 py-1 rounded-full" style="background:var(--card);border:1px solid var(--border);color:var(--muted);">v0.1.0</span></div>
+    <div class="flex items-center justify-center gap-4 mb-4 text-xs" style="color:var(--muted);"><span><i class="fa-brands fa-rust" style="color:var(--danger);opacity:0.6;"></i> Rust 86.4%</span><span><i class="fa-brands fa-js" style="color:var(--accent);opacity:0.6;"></i> TypeScript 13.6%</span><span><i class="fa-solid fa-scale-balanced" style="opacity:0.4;"></i> MIT</span></div>
+    <p class="text-xs" style="color:var(--muted);opacity:0.4;">Local-first. Open source. No cloud. No telemetry. Your secrets stay yours.</p>
+  </footer>
+
+</main>
+
+<script>
+  const pc = document.getElementById('particles-container');
+  for (let i = 0; i < 25; i++) {
+    const p = document.createElement('div');
+    p.className = 'particle';
+    p.style.left = Math.random() * 100 + '%';
+    p.style.animationDelay = Math.random() * 8 + 's';
+    p.style.animationDuration = (6 + Math.random() * 6) + 's';
+    p.style.width = (2 + Math.random() * 3) + 'px';
+    p.style.height = p.style.width;
+    const colors = ['var(--danger)', 'var(--warning)', 'var(--ghost)', 'var(--safe)'];
+    p.style.background = colors[Math.floor(Math.random() * colors.length)];
+    pc.appendChild(p);
+  }
+
+  function animateCounters() {
+    document.querySelectorAll('[data-target]').forEach(counter => {
+      const target = parseInt(counter.dataset.target);
+      const duration = 2000;
+      const start = performance.now();
+      function update(now) {
+        const progress = Math.min((now - start) / duration, 1);
+        counter.textContent = Math.round((1 - Math.pow(1 - progress, 3)) * target);
+        if (progress < 1) requestAnimationFrame(update);
+      }
+      requestAnimationFrame(update);
+    });
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.style.animationPlayState = 'running';
+        if (entry.target.querySelector('[data-target]')) animateCounters();
+      }
+    });
+  }, { threshold: 0.1 });
+
+  document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
+  document.querySelectorAll('.secret-blur').forEach(el => { el.title = 'Hover to reveal — this is exactly the problem'; });
+</script>
+</body>
+</html>
